@@ -112,6 +112,10 @@ export async function scanArchiveCatalog(file) {
   }
 
   const zip = await window.JSZip.loadAsync(file);
+  const totalFiles = Object.keys(zip.files).length;
+  if (totalFiles > 40000) {
+    throw new Error('Arquivo compactado excede o limite de entradas suportado.');
+  }
   const entriesMap = new Map();
 
   function ensureSpecies(id, label) {

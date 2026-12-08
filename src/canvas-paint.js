@@ -68,6 +68,8 @@ export class PaintEngine {
     this.lastClient = null;
     this.strokeDirty = false;
     this.strokeWork = null;
+    this.pointers = new Map();
+    this.pinchLast = null;
 
     this.onChange = null;
     this.onColorPicked = null;
@@ -188,6 +190,9 @@ export class PaintEngine {
     const w = img.naturalWidth || img.width;
     const h = img.naturalHeight || img.height;
     if (!w || !h) return;
+    if (w > 2048 || h > 2048) {
+      throw new Error(`Imagem muito grande (${w}x${h}). Maximo suportado: 2048x2048.`);
+    }
 
     this._resizeSurface(key, w, h);
     const sCtx = this.surfaces[key].getContext('2d');
@@ -249,7 +254,8 @@ export class PaintEngine {
       h.stack = h.stack.slice(0, h.idx + 1);
     }
     h.stack.push(snap);
-    if (h.stack.length > 40) {
+    const maxSteps = s.width * s.height > 512 * 512 ? 14 : 40;
+    while (h.stack.length > maxSteps) {
       h.stack.shift();
     }
     h.idx = h.stack.length - 1;
@@ -714,13 +720,40 @@ export class PaintEngine {
       this.render();
     }, { passive: false });
 
-    this.host.addEventListener('mousedown', (e) => {
+    const twoFingerStats = () => {
+      const pts = Array.from(this.pointers.values());
+      const dx = pts[1].x - pts[0].x;
+      const dy = pts[1].y - pts[0].y;
+      return {
+        dist: Math.max(8, Math.hypot(dx, dy)),
+        midX: (pts[0].x + pts[1].x) * 0.5,
+        midY: (pts[0].y + pts[1].y) * 0.5
+      };
+    };
+
+    this.host.addEventListener('pointerdown', (e) => {
+      this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      try { this.host.setPointerCapture?.(e.pointerId); } catch {}
+
+      if (this.pointers.size === 2) {
+        this.isDrawing = false;
+        this.isPanning = false;
+        this.lastPx = null;
+        this.strokeWork = null;
+        this.strokeDirty = false;
+        this.pinchLast = twoFingerStats();
+        this.render();
+        return;
+      }
+
+      if (this.pointers.size > 2) return;
+
       if (e.button === 1 || (e.button === 0 && this.spaceDown) || e.button === 2) {
         this.isPanning = true;
         this.lastClient = { x: e.clientX, y: e.clientY };
         return;
       }
-      if (e.button !== 0) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
 
       const key = this.getActiveSurfaceKey();
       const px = this._clientToPx(e.clientX, e.clientY);
@@ -747,7 +780,39 @@ export class PaintEngine {
       this._emitChange(key);
     });
 
-    window.addEventListener('mousemove', (e) => {
+    this.host.addEventListener('pointermove', (e) => {
+      if (this.pointers.has(e.pointerId)) {
+        this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+
+      if (this.pointers.size === 2 && this.pinchLast) {
+        const cur = twoFingerStats();
+        const rect = this.canvas.getBoundingClientRect();
+        const mx = cur.midX - rect.left;
+        const my = cur.midY - rect.top;
+
+        this.panX += cur.midX - this.pinchLast.midX;
+        this.panY += cur.midY - this.pinchLast.midY;
+
+        const oldZoom = this.zoom;
+        const nextZoom = Math.max(0.5, Math.min(32, oldZoom * (cur.dist / this.pinchLast.dist)));
+        if (nextZoom !== oldZoom) {
+          const cx = this.canvas.width * 0.5;
+          const cy = this.canvas.height * 0.5;
+          const relX = mx - (cx + this.panX);
+          const relY = my - (cy + this.panY);
+          const ratio = nextZoom / oldZoom;
+          this.zoom = nextZoom;
+          this.panX = mx - cx - relX * ratio;
+          this.panY = my - cy - relY * ratio;
+          this.onZoomChanged?.(this.zoom);
+        }
+
+        this.pinchLast = cur;
+        this.render();
+        return;
+      }
+
       if (this.isPanning && this.lastClient) {
         this.panX += e.clientX - this.lastClient.x;
         this.panY += e.clientY - this.lastClient.y;
@@ -760,7 +825,7 @@ export class PaintEngine {
       const key = this.getActiveSurfaceKey();
       const s = this.surfaces[key];
 
-      if (e.target === this.canvas || e.target === this.overlay) {
+      if (e.pointerType === 'mouse' && (e.target === this.canvas || e.target === this.overlay || e.target === this.host)) {
         this.hoverPx = px;
         if (px.x >= 0 && px.y >= 0 && px.x < s.width && px.y < s.height) {
           this.onHoverPixel?.(px.x, px.y);
@@ -775,12 +840,21 @@ export class PaintEngine {
         this._flushWorkBuffer();
         this.render();
         this._emitChange(key);
-      } else if (e.target === this.canvas || e.target === this.overlay) {
+      } else if (e.pointerType === 'mouse') {
         this.render();
       }
     });
 
-    window.addEventListener('mouseup', () => {
+    const endPointer = (e) => {
+      this.pointers.delete(e.pointerId);
+      try {
+        if (this.host.hasPointerCapture?.(e.pointerId)) {
+          this.host.releasePointerCapture(e.pointerId);
+        }
+      } catch {}
+      if (this.pointers.size < 2) {
+        this.pinchLast = null;
+      }
       if (this.isPanning) {
         this.isPanning = false;
         this.lastClient = null;
@@ -790,7 +864,10 @@ export class PaintEngine {
         this.lastPx = null;
         this.endExternalStroke();
       }
-    });
+    };
+
+    this.host.addEventListener('pointerup', endPointer);
+    this.host.addEventListener('pointercancel', endPointer);
 
     this.host.addEventListener('mouseleave', () => {
       if (!this.isDrawing) {

@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' https://unpkg.com https://cdn.jsdelivr.net;">
   <title>SkinDex</title>
   <link rel="stylesheet" href="styles/studio.css">
   <script type="importmap">
@@ -266,6 +267,13 @@
         </div>
       </aside>
     </div>
+
+    <nav id="mobileTabs" class="mobile-tabs" aria-label="Painéis mobile">
+      <button class="m-tab active" data-mpanel="3d" type="button">3D</button>
+      <button class="m-tab" data-mpanel="2d" type="button">2D / UV</button>
+      <button class="m-tab" data-mpanel="tools" type="button">Pincel</button>
+      <button class="m-tab" data-mpanel="catalog" type="button">Pokémons</button>
+    </nav>
   </div>
 
   <script>

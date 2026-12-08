@@ -190,13 +190,25 @@ export function parseBMD(arrayBuffer) {
   if (skel && skel.frames.length > 0) {
     const rest = skel.frames[0];
     const world = new Array(skel.nb);
+    const localMats = new Array(skel.nb);
+    const visiting = new Uint8Array(skel.nb);
     invBind = new Array(skel.nb);
     for (let i = 0; i < skel.nb; i++) {
-      const local = new THREE.Matrix4().compose(rest[i].pos, rest[i].quat, new THREE.Vector3(1, 1, 1));
-      world[i] = skel.parents[i] < 0
-        ? local
-        : new THREE.Matrix4().multiplyMatrices(world[skel.parents[i]], local);
-      invBind[i] = world[i].clone().invert();
+      localMats[i] = new THREE.Matrix4().compose(rest[i].pos, rest[i].quat, new THREE.Vector3(1, 1, 1));
+    }
+    const resolveWorld = (idx) => {
+      if (world[idx]) return world[idx];
+      if (visiting[idx]) return localMats[idx];
+      visiting[idx] = 1;
+      const pid = skel.parents[idx];
+      world[idx] = (pid >= 0 && pid < skel.nb && pid !== idx)
+        ? new THREE.Matrix4().multiplyMatrices(resolveWorld(pid), localMats[idx])
+        : localMats[idx];
+      visiting[idx] = 0;
+      return world[idx];
+    };
+    for (let i = 0; i < skel.nb; i++) {
+      invBind[i] = resolveWorld(i).clone().invert();
     }
   }
 
@@ -247,13 +259,26 @@ export function applySkinFrame(geometry, anim, tFloat) {
   const tmpQ = new THREE.Quaternion();
   const unitScale = new THREE.Vector3(1, 1, 1);
 
+  const localMats = new Array(nb);
+  const visiting = new Uint8Array(nb);
   for (let i = 0; i < nb; i++) {
     tmpP.lerpVectors(frameA[i].pos, frameB[i].pos, alpha);
     tmpQ.slerpQuaternions(frameA[i].quat, frameB[i].quat, alpha);
-    const local = new THREE.Matrix4().compose(tmpP, tmpQ, unitScale);
-    const pid = anim.parents[i];
-    world[i] = pid < 0 ? local : new THREE.Matrix4().multiplyMatrices(world[pid], local);
-    skinM[i] = new THREE.Matrix4().multiplyMatrices(world[i], skin.invBind[i]);
+    localMats[i] = new THREE.Matrix4().compose(tmpP, tmpQ, unitScale);
+  }
+  const resolveWorld = (idx) => {
+    if (world[idx]) return world[idx];
+    if (visiting[idx]) return localMats[idx];
+    visiting[idx] = 1;
+    const pid = anim.parents[idx];
+    world[idx] = (pid >= 0 && pid < nb && pid !== idx)
+      ? new THREE.Matrix4().multiplyMatrices(resolveWorld(pid), localMats[idx])
+      : localMats[idx];
+    visiting[idx] = 0;
+    return world[idx];
+  };
+  for (let i = 0; i < nb; i++) {
+    skinM[i] = new THREE.Matrix4().multiplyMatrices(resolveWorld(i), skin.invBind[i]);
   }
 
   const rp = skin.rawPos;

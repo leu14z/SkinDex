@@ -70,7 +70,14 @@ function renderSlots() {
   for (const [label, val] of rows) {
     const li = document.createElement('li');
     li.className = 'slot-item';
-    li.innerHTML = `<span class="slot-name">${label}</span><span class="slot-val" title="${val}">${val}</span>`;
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'slot-name';
+    nameSpan.textContent = label;
+    const valSpan = document.createElement('span');
+    valSpan.className = 'slot-val';
+    valSpan.title = val;
+    valSpan.textContent = val;
+    li.append(nameSpan, valSpan);
     ul.appendChild(li);
   }
 }
@@ -111,6 +118,21 @@ function setTool(tool) {
   el('rowTolerance').style.display = tool === 'bucket' ? '' : 'none';
 }
 
+function setMobilePanel(panel) {
+  const valid = ['3d', '2d', 'tools', 'catalog'].includes(panel) ? panel : '3d';
+  if (valid === '3d' && state.mode === 'sprite') {
+    setMode('texture');
+  }
+  document.body.dataset.mpanel = valid;
+  document.querySelectorAll('.m-tab[data-mpanel]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.mpanel === valid);
+  });
+  requestAnimationFrame(() => {
+    if (valid === '3d') viewport.resize();
+    if (valid === '2d') paint.fitToHost();
+  });
+}
+
 function setMode(mode) {
   state.mode = mode === 'sprite' ? 'sprite' : 'texture';
   document.querySelectorAll('.seg-btn[data-mode]').forEach((btn) => {
@@ -123,6 +145,12 @@ function setMode(mode) {
   el('secTextureLayers').style.display = isSprite ? 'none' : '';
   el('btnUvOverlay').style.display = isSprite ? 'none' : '';
   el('title2d').textContent = isSprite ? 'Editor de Sprite 2D' : 'Textura 2D (UV)';
+
+  const tab2d = document.querySelector('.m-tab[data-mpanel="2d"]');
+  if (tab2d) tab2d.textContent = isSprite ? 'Sprite' : '2D / UV';
+  if (isSprite && document.body.dataset.mpanel === '3d') {
+    setMobilePanel('2d');
+  }
 
   paint.setMode(state.mode);
   requestAnimationFrame(() => {
@@ -170,20 +198,32 @@ function applyLoadedAssetBundle(bundle, fallbackSlug = 'modelo') {
   viewport.setAnimations({ idle: animIdle, walk: animWalk });
 
   if (bundle.textureImg) {
-    paint.loadImageIntoSurface('texture', bundle.textureImg);
-    state.slots.texture = bundle.textureName || 'texture.png';
-    if (!bundle.emissiveImg) {
-      paint.clearEmissive(true);
-      state.slots.emissive = 'vazio';
+    try {
+      paint.loadImageIntoSurface('texture', bundle.textureImg);
+      state.slots.texture = bundle.textureName || 'texture.png';
+      if (!bundle.emissiveImg) {
+        paint.clearEmissive(true);
+        state.slots.emissive = 'vazio';
+      }
+    } catch (err) {
+      alert(err.message);
     }
   }
   if (bundle.emissiveImg) {
-    paint.loadImageIntoSurface('emissive', bundle.emissiveImg);
-    state.slots.emissive = bundle.emissiveName || 'emissive.png';
+    try {
+      paint.loadImageIntoSurface('emissive', bundle.emissiveImg);
+      state.slots.emissive = bundle.emissiveName || 'emissive.png';
+    } catch (err) {
+      alert(err.message);
+    }
   }
   if (bundle.spriteImg) {
-    paint.loadImageIntoSurface('sprite', bundle.spriteImg);
-    state.slots.sprite = bundle.spriteName || 'sprite.png';
+    try {
+      paint.loadImageIntoSurface('sprite', bundle.spriteImg);
+      state.slots.sprite = bundle.spriteName || 'sprite.png';
+    } catch (err) {
+      alert(err.message);
+    }
   }
 
   viewport.syncSurface('texture');
@@ -280,7 +320,12 @@ function renderCatalog(filterText = '') {
 
     btn.appendChild(left);
     btn.appendChild(sub);
-    btn.addEventListener('click', () => selectCatalogItem(item));
+    btn.addEventListener('click', async () => {
+      await selectCatalogItem(item);
+      if (window.innerWidth <= 900) {
+        setMobilePanel(state.mode === 'sprite' ? '2d' : '3d');
+      }
+    });
     listEl.appendChild(btn);
   }
 }
@@ -297,6 +342,7 @@ function enterStudio(opts = {}) {
     viewport.setNightMode(opts.night);
     el('btnNight').classList.toggle('active', opts.night);
   }
+  setMobilePanel(mode === 'sprite' ? '2d' : '3d');
 
   requestAnimationFrame(() => {
     viewport.resize();
@@ -491,6 +537,10 @@ function bindEvents() {
       el('hudUv').textContent = `UV: ${u.toFixed(3)}, ${v.toFixed(3)}`;
     }
   };
+
+  document.querySelectorAll('.m-tab[data-mpanel]').forEach((btn) => {
+    btn.addEventListener('click', () => setMobilePanel(btn.dataset.mpanel));
+  });
 
   document.querySelectorAll('.seg-btn[data-mode]').forEach((btn) => {
     btn.addEventListener('click', () => setMode(btn.dataset.mode));

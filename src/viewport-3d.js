@@ -238,12 +238,20 @@ export class Viewport3D {
         MIDDLE: THREE.MOUSE.DOLLY,
         RIGHT: THREE.MOUSE.ROTATE
       };
+      this.controls.touches = {
+        ONE: null,
+        TWO: THREE.TOUCH.DOLLY_PAN
+      };
       this.renderer.domElement.style.cursor = 'crosshair';
     } else {
       this.controls.mouseButtons = {
         LEFT: THREE.MOUSE.ROTATE,
         MIDDLE: THREE.MOUSE.DOLLY,
         RIGHT: THREE.MOUSE.PAN
+      };
+      this.controls.touches = {
+        ONE: THREE.TOUCH.ROTATE,
+        TWO: THREE.TOUCH.DOLLY_PAN
       };
       this.renderer.domElement.style.cursor = 'grab';
     }
@@ -268,7 +276,7 @@ export class Viewport3D {
       if (!hit || !hit.uv) return;
 
       this.isPainting = true;
-      dom.setPointerCapture(e.pointerId);
+      try { dom.setPointerCapture?.(e.pointerId); } catch {}
       this.lastHitUv = hit.uv.clone();
       this.paint.paintUVAt(hit.uv, null, true);
     });
@@ -291,9 +299,11 @@ export class Viewport3D {
       this.isPainting = false;
       this.lastHitUv = null;
       this.paint.endExternalStroke();
-      if (dom.hasPointerCapture?.(e.pointerId)) {
-        dom.releasePointerCapture(e.pointerId);
-      }
+      try {
+        if (dom.hasPointerCapture?.(e.pointerId)) {
+          dom.releasePointerCapture(e.pointerId);
+        }
+      } catch {}
     };
 
     dom.addEventListener('pointerup', stopPaint);
