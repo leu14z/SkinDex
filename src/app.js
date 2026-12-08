@@ -26,6 +26,7 @@ const state = {
   mode: 'texture',
   swatches: [...DEFAULT_SWATCHES],
   activeCatalogZip: null,
+  activeBmdBuffer: null,
   catalogItems: [],
   selectedCatalogId: null,
   slots: {
@@ -173,6 +174,7 @@ function applyLoadedAssetBundle(bundle, fallbackSlug = 'modelo') {
       const geo = parseBMD(bundle.bmdBuffer);
       viewport.setGeometry(geo, scale);
       paint.setUvGeometry(geo);
+      state.activeBmdBuffer = bundle.bmdBuffer;
       state.slots.bmd = bundle.bmdName || `${fallbackSlug}.bmd`;
     } catch (err) {
       alert(`Erro ao ler .bmd: ${err.message}`);
@@ -241,6 +243,7 @@ function loadDemoModel() {
   viewport.syncSurface('texture');
   viewport.syncSurface('emissive');
 
+  state.activeBmdBuffer = buf;
   state.slots = {
     bmd: 'demo_creature.bmd',
     texture: 'demo (64x64)',
@@ -674,6 +677,19 @@ function bindEvents() {
   el('tileEmissive').addEventListener('click', () => enterStudio({ mode: 'texture', layer: 'emissive', night: true }));
 
   el('btnLoadDemo').addEventListener('click', loadDemoModel);
+
+  el('btnDownloadBmd').addEventListener('click', () => {
+    if (!state.activeBmdBuffer) return;
+    const blob = new Blob([state.activeBmdBuffer], { type: 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = state.slots.bmd || 'model.bmd';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  });
 
   el('btnExportZip').addEventListener('click', async () => {
     await exportSkinZip({
